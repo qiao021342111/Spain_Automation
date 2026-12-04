@@ -1,7 +1,7 @@
-"""西班牙预约提交相关用例（阶段1为主）。
+"""西班牙预约提交相关用例。
 
-含异常态（WAIT_FILL 期望 400）与 A 级成功提交（TC_SUBMIT_102）。
-阶段2长轮询用例在 test_spain_submit_phase2.py。
+含异常态（WAIT_FILL 期望 400）与 submit 成功（TC_SUBMIT_102，不等爬虫）。
+等官网的 queryTime 在 test_spain_submit_phase2.py，主闭环在 test_spain_flow.py。
 """
 
 from __future__ import annotations
@@ -15,8 +15,7 @@ from api.spain_order import SpainOrderApi
 from api.spain_submit import SpainSubmitApi
 from common.data_driver import parametrized_cases
 from core.assertor import assert_success
-from tests.order_cleanup import OrderCleanup
-from tests.order_factory import OrderStateFactory, write_pending
+from tests.order_factory import OrderStateFactory
 from tests.order_state import OrderStatus, assert_detail
 
 
@@ -81,10 +80,8 @@ def test_submit_success(
     order_api: SpainOrderApi,
     order_factory: OrderStateFactory,
     submit_api: SpainSubmitApi,
-    order_cleanup: OrderCleanup,
-    settings,
 ) -> None:
-    """A 级：工厂到 WAIT_SUBMIT 后 submit 成功；write_pending 时留给阶段2并 keep 不删。"""
+    """待提交后 submit 成功，详情应为 APPLYING。不等爬虫。"""
     allure.dynamic.title(case["title"])
     setup = case.get("setup") or {}
     prepared = order_factory.prepare(
@@ -94,28 +91,17 @@ def test_submit_success(
     )
     data = assert_success(submit_api.submit(prepared.visa_order_id), expected=case.get("expected"))
     assert data is True
-    prepared.phase1_status = "APPLYING"
     assert_detail(
         order_api,
         prepared.visa_order_id,
         order_status=OrderStatus.APPLYING,
     )
-    prepared.order_status = OrderStatus.APPLYING
-
-    if setup.get("write_pending"):
-        order_cleanup.keep(prepared.visa_order_id)
-        write_pending(
-            prepared,
-            target=setup.get("pending_target", "READY_FOR_QUERY_TIME"),
-            cleanup=True,
-            env_name=settings.env_name,
-        )
 
 
 @pytest.mark.submit
 @pytest.mark.parametrize("case", parametrized_cases("spain_submit/query_time.yaml"))
 def test_query_time(case: dict[str, Any], order_api: SpainOrderApi, submit_api: SpainSubmitApi) -> None:
-    """待填写态查时间：期望 400。成功路径见 phase2。"""
+    """待填写态查时间：期望 400。成功路径见 TC_SUBMIT_111 / TC_FLOW_001。"""
     allure.dynamic.title(case["title"])
     visa_order_id = _saved_order(order_api, case["setup"])
     _assert_case(submit_api.query_time(visa_order_id), case)

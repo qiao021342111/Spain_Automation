@@ -51,4 +51,4 @@
     msg: 当前订单状态不允许提交预约
     data_is_null: true
 
-# 成功态由 TC_FLOW_001 阶段2 在 WAIT_INTERVIEW 之后调用，不在此文件 parametrize。
+# 成功态由 TC_FLOW_001 在 WAIT_INTERVIEW 之后调用，不在此文件 parametrize。

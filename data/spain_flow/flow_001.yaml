@@ -1,4 +1,4 @@
-# 个人单手动预约闭环。阶段1做到 APPLYING 并写 pending；阶段2等到 WAIT_INTERVIEW 再选时。
+# 个人单手动预约闭环：一条用例从建单到预约信，进程内轮询。
 # findHaveTimeQuerying 本轮不做（QA HTTP 404）。
 - case_id: TC_FLOW_001
   title: 个人订单完整预约流程（手动约）
@@ -17,9 +17,6 @@
       expectedDepartureDate: "2027-08-20"
       travelPurpose: Tourism
       destinationCountry: Spain
-    write_pending: true
-    pending_target: READY_FOR_FLOW_001
-    flow: TC_FLOW_001
   appointment:
     hosted: false
     payType: 2

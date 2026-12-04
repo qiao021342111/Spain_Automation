@@ -1,9 +1,7 @@
-"""阶段2用例：依赖爬虫/异步状态，需先跑阶段1写出 pending。
+"""需要等爬虫/异步回调的提交用例。
 
-标记 phase2 / slow_poll；命令：
-  .venv/bin/pytest tests/test_spain_submit_phase2.py tests/test_spain_flow.py -m phase2 --env=test
-
-轮询超时或 EVISA_SUBMIT_ERROR 记失败。pending 为空才 SETUP skip。
+自建订单后在同一进程里轮询，CI 一次 pytest 即可，不读 pending 文件。
+默认跟全量一起跑；要跳过长等待用：pytest -m "not slow_poll"
 """
 
 from __future__ import annotations
@@ -17,42 +15,37 @@ from api.spain_order import SpainOrderApi
 from api.spain_submit import SpainSubmitApi
 from common.data_driver import parametrized_cases
 from core.assertor import assert_success
-from tests.order_cleanup import OrderCleanup
-from tests.order_factory import find_order, select_pending, wait_until
+from tests.order_factory import OrderStateFactory, find_order, wait_until
 from tests.order_state import SUBMIT_FAIL_STATUSES, OrderStatus, assert_detail, read_detail
 
 
-@pytest.mark.phase2
 @pytest.mark.slow_poll
+@pytest.mark.phase2
 @pytest.mark.submit
 @pytest.mark.parametrize("case", parametrized_cases("spain_submit/query_time_phase2.yaml"))
-def test_query_time_phase2(
+def test_query_time_after_submit(
     case: dict[str, Any],
     order_api: SpainOrderApi,
     submit_api: SpainSubmitApi,
-    order_cleanup: OrderCleanup,
+    order_factory: OrderStateFactory,
 ) -> None:
-    """读 TC_SUBMIT_102 pending → 等到 WAIT_INTERVIEW → queryTime code=0。"""
+    """自建到 APPLYING → 等到 WAIT_INTERVIEW → queryTime code=0。"""
     allure.dynamic.title(case["title"])
     setup = case.get("setup") or {}
-    pending = select_pending(target=setup.get("pending_target"))
-    order_id = int(pending["visa_order_id"])
-    source = pending.get("source", "created")
-    allure.attach(
-        f"source={source}\nvisaOrderId={order_id}\npending={pending}",
-        name="阶段2订单来源",
-        attachment_type=allure.attachment_type.TEXT,
+    prepared = order_factory.prepare(
+        setup.get("target", "AFTER_SUBMIT"),
+        create_order=setup.get("create_order"),
+        save_order=setup.get("save_order"),
     )
+    order_id = prepared.visa_order_id
+    assert_detail(order_api, order_id, order_status=OrderStatus.APPLYING)
 
     def _status() -> dict[str, Any]:
         try:
             data = read_detail(order_api, order_id)
         except AssertionError as exc:
             return {"orderStatus": None, "error": str(exc)}
-        return {
-            "detail_code": 0,
-            "orderStatus": data.get("orderStatus"),
-        }
+        return {"orderStatus": data.get("orderStatus")}
 
     wait_until(
         lambda: (
@@ -60,7 +53,7 @@ def test_query_time_phase2(
             if _status().get("orderStatus") == OrderStatus.WAIT_INTERVIEW
             else None
         ),
-        reason=f"WAIT_INTERVIEW visaOrderId={order_id} source={source}",
+        reason=f"WAIT_INTERVIEW visaOrderId={order_id}",
         status_reader=_status,
         on_timeout="fail",
         fail_statuses=SUBMIT_FAIL_STATUSES,
@@ -73,27 +66,21 @@ def test_query_time_phase2(
     assert_detail(order_api, order_id, order_status=expect_status)
     allure.attach(
         f"queryTime 成功 data={data!r}",
-        name="阶段2结果",
+        name="queryTime",
         attachment_type=allure.attachment_type.TEXT,
     )
 
-    if pending.get("cleanup") and source == "created":
-        for apply_id in pending.get("apply_ids") or []:
-            order_cleanup.register_apply(order_id, int(apply_id))
-        order_cleanup.register_order(order_id)
 
-
-@pytest.mark.phase2
 @pytest.mark.submit
-def test_find_hosted_order_for_phase2(order_api: SpainOrderApi) -> None:
-    """C 级探测：能否捞到托管现成单；没有则 SETUP skip，不造长链路。"""
-    allure.dynamic.title("阶段2-捞托管现成单")
+def test_find_hosted_order(order_api: SpainOrderApi) -> None:
+    """探测能否捞到托管现成单；没有则 SETUP skip，不造长链路。"""
+    allure.dynamic.title("捞托管现成单")
     prepared = find_order(order_api, hosted=1, page_size=50)
     if prepared is None:
         pytest.skip("SETUP：QA 无 hosted=1 的现成单，关托管成功态暂不在本轮")
     allure.attach(
         f"source=reused visaOrderId={prepared.visa_order_id} orderStatus={prepared.order_status}",
-        name="阶段2订单来源",
+        name="订单来源",
         attachment_type=allure.attachment_type.TEXT,
     )
     assert prepared.source == "reused"

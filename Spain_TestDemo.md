@@ -27,7 +27,7 @@
 | 预约查询 | cat_625 | 1 | 1 | 0 | 1 |
 | **合计** | | **20** | **33** | **17** | **16** |
 
-> **api 封装**：cat_625/629/633 共 20 个接口已与 YApi 对齐（`api/paths.py`）。上表「待实现」偏旧：预约提交异常态、`TC_SUBMIT_102`、阶段 2 `queryTime`、`TC_FLOW_001` 已在 `tests/` 落地。以仓库代码为准。
+> **api 封装**：cat_625/629/633 共 20 个接口已与 YApi 对齐（`api/paths.py`）。上表「待实现」偏旧：预约提交异常态、`TC_SUBMIT_102`、`queryTime` 成功轮询、`TC_FLOW_001` 已在 `tests/` 落地。以仓库代码为准。
 >
 > **订单状态机（详情 `orderStatus`）：** `WAIT_FILL` 待完善 → `WAIT_SUBMIT` 待提交 → `APPLYING` 处理中 → `WAIT_INTERVIEW` 待预约 → `INTERVIEWING` 预约中 →（`WAIT_PAY` 待支付）→ `INTERVIEW_SUCCESS` 预约成功。失败态：`EVISA_SUBMIT_ERROR`、`INTERVIEW_ERROR`。自动化按此断言，不用 HTTP 200 当通过。
 
@@ -562,11 +562,11 @@ hopeTime=2026-08-01 09:00
 
 | 用例ID | 用例标题 | 优先级 | 状态 |
 |--------|----------|--------|------|
-| TC_FLOW_001 | 个人订单完整预约流程（手动约） | smoke | ✅ 已实现（两阶段） |
+| TC_FLOW_001 | 个人订单完整预约流程（手动约） | smoke | ✅ 已实现（单用例，进程内轮询） |
 
-**自动化：** `data/spain_flow/flow_001.yaml` → `tests/test_spain_flow.py`  
-阶段 1：`not phase2` 做到 `APPLYING` 并写 pending。  
-阶段 2：`-m phase2` 等到 `WAIT_INTERVIEW` 后选时；`WAIT_PAY` 则 `confirmPaid`；只有 `INTERVIEW_SUCCESS` 下载 PDF。  
+**自动化：** `data/spain_flow/flow_001.yaml` → `tests/test_spain_flow.py::test_flow_001`  
+一条用例从建单跑到预约信，进程内轮询官网和预约回调，CI 一次 pytest 即可。  
+`WAIT_PAY` 则 `confirmPaid`；只有 `INTERVIEW_SUCCESS` 下载 PDF。  
 `findHaveTimeQuerying` 本轮不做（QA HTTP 404）。关托管成功态不在本用例（需要 `hosted=1` 的 `INTERVIEWING`）。
 
 **测试步骤：**
@@ -634,22 +634,19 @@ hopeTime=2026-08-01 09:00
 | TC_ORDER_021 | `data/spain_order/order_file.yaml` | `test_spain_order.py` | ✅ |
 | TC_SUBMIT_001 | `data/spain_submit/find_time_querying.yaml` | `test_spain_submit.py` | ⏸️ skip（QA 404） |
 | TC_SUBMIT_102 | `data/spain_submit/submit_success.yaml` | `test_spain_submit.py` | ✅ submit 后断言 `APPLYING` |
-| TC_SUBMIT_111 | `data/spain_submit/query_time_phase2.yaml` | `test_spain_submit_phase2.py` | ✅ 等到 `WAIT_INTERVIEW`；超时失败 |
-| TC_FLOW_001 | `data/spain_flow/flow_001.yaml` | `test_spain_flow.py` | ✅ 两阶段手动约闭环 |
+| TC_SUBMIT_111 | `data/spain_submit/query_time_phase2.yaml` | `test_spain_submit_phase2.py` | ✅ 自建单后等到 `WAIT_INTERVIEW` |
+| TC_FLOW_001 | `data/spain_flow/flow_001.yaml` | `test_spain_flow.py` | ✅ 单用例闭环，进程内轮询 |
 
 ---
 
 ## 8. 执行命令
 
 ```bash
-# 阶段1（含 TC_FLOW_001 到 APPLYING，不含爬虫轮询）
-pytest tests/test_spain_order.py tests/test_spain_submit.py tests/test_spain_flow.py -m "not phase2" --env=test
+# 全量（含主流程轮询，适合 CI）
+pytest tests/test_spain_order.py tests/test_spain_submit.py tests/test_spain_submit_phase2.py tests/test_spain_flow.py --env=test
 
-# 冒烟（不含 phase2）
-pytest -m "smoke and not phase2" --env=test
-
-# 阶段2（queryTime + TC_FLOW_001 选时预约）
-pytest tests/test_spain_submit_phase2.py tests/test_spain_flow.py -m phase2 --env=test
+# 只要快的接口断言
+pytest -m "not slow_poll" --env=test
 
 allure serve reports/allure-results
 ```
@@ -660,7 +657,7 @@ allure serve reports/allure-results
 
 | 优先级 | 用例 | 说明 |
 |--------|------|------|
-| 已落地 | TC_FLOW_001 | 个人手动约两阶段闭环；阶段2依赖爬虫 |
+| 已落地 | TC_FLOW_001 | 个人手动约单用例闭环；进程内等爬虫，适合 CI |
 | P1 | TC_FLOW_002 | 家庭三人流程仍未做 |
 | P1 | 关托管 / 改时段成功 | 需要 `INTERVIEWING` 且 `hosted=1` |
 | P1 | TC_SUBMIT_001 | QA `findHaveTimeQuerying` 仍 404 |

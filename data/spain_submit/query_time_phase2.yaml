@@ -1,10 +1,10 @@
-# 阶段2：读 TC_SUBMIT_102 的 pending，等到 WAIT_INTERVIEW 再 queryTime。
-# 超时或 EVISA_SUBMIT_ERROR 记失败，不再 skip。
+# 本条自建单到 APPLYING，再等到 WAIT_INTERVIEW 后 queryTime。一次 pytest 即可。
+# 超时或 EVISA_SUBMIT_ERROR 记失败。
 - case_id: TC_SUBMIT_111
-  title: 阶段2-提交后轮询获取最新时间
-  tags: [submit, phase2, slow_poll]
+  title: 提交后轮询获取最新时间
+  tags: [submit, slow_poll]
   setup:
-    pending_target: READY_FOR_QUERY_TIME
+    target: AFTER_SUBMIT
   expected:
     code: 0
     orderStatus: WAIT_INTERVIEW

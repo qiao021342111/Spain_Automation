@@ -1,4 +1,4 @@
-# 阶段1 A 级：工厂造到 WAIT_SUBMIT 后提交成功；write_pending 供阶段2轮询
+# 待提交后 submit 成功，详情应为 APPLYING。不等爬虫。
 - case_id: TC_SUBMIT_102
   title: 待提交订单提交成功
   tags: [submit, smoke]
@@ -8,8 +8,6 @@
       consulateCity: Shanghai
       appointmentType: Individual
       applyNum: 1
-    write_pending: true
-    pending_target: READY_FOR_QUERY_TIME
   expected:
     code: 0
     data_type: bool

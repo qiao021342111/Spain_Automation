@@ -1,7 +1,7 @@
-"""两阶段测试的订单前置工具。
+"""订单前置与轮询。
 
-阶段1：OrderStateFactory 用公开接口造到目标态；需要给阶段2用的单写入 pending。
-阶段2：load_pending 取单号 → wait_until 等爬虫/异步就绪 → 再调业务接口。
+OrderStateFactory 用公开接口造到 WAIT_FILL / WAIT_SUBMIT / APPLYING。
+wait_until 在同一进程里等爬虫/回调，不依赖 pending 文件。
 现成单：find_order 从 listOrder 筛选，测完不删除。
 """
 
