@@ -17,6 +17,7 @@ from common.data_driver import parametrized_cases
 from core.assertor import assert_success
 from tests.order_cleanup import OrderCleanup
 from tests.order_factory import OrderStateFactory, write_pending
+from tests.order_state import OrderStatus, assert_detail
 
 
 def _saved_order(order_api: SpainOrderApi, setup: dict[str, Any]) -> int:
@@ -77,6 +78,7 @@ def test_submit(case: dict[str, Any], order_api: SpainOrderApi, submit_api: Spai
 @pytest.mark.parametrize("case", parametrized_cases("spain_submit/submit_success.yaml"))
 def test_submit_success(
     case: dict[str, Any],
+    order_api: SpainOrderApi,
     order_factory: OrderStateFactory,
     submit_api: SpainSubmitApi,
     order_cleanup: OrderCleanup,
@@ -92,7 +94,13 @@ def test_submit_success(
     )
     data = assert_success(submit_api.submit(prepared.visa_order_id), expected=case.get("expected"))
     assert data is True
-    prepared.phase1_status = "AFTER_SUBMIT"
+    prepared.phase1_status = "APPLYING"
+    assert_detail(
+        order_api,
+        prepared.visa_order_id,
+        order_status=OrderStatus.APPLYING,
+    )
+    prepared.order_status = OrderStatus.APPLYING
 
     if setup.get("write_pending"):
         order_cleanup.keep(prepared.visa_order_id)

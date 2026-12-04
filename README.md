@@ -20,15 +20,17 @@ scripts/  失败上下文导出（AI 排查）
 ```bash
 pip install -r requirements.txt
 brew install allure
-# 阶段1：异常态 + A 级 submit 成功（可写 pending，不等爬虫）
-.venv/bin/pytest tests/test_spain_order.py tests/test_spain_submit.py -m "not phase2" --env=test --clean-alluredir
-# 阶段2：读 pending，长轮询后再测（默认超时 480s，间隔 15s）
-.venv/bin/pytest tests/test_spain_submit_phase2.py -m phase2 --env=test
+# 阶段1：异常态 + submit 成功 + TC_FLOW_001 到 APPLYING（写 pending，不等爬虫）
+.venv/bin/pytest tests/test_spain_order.py tests/test_spain_submit.py tests/test_spain_flow.py -m "not phase2" --env=test --clean-alluredir
+# 阶段2：读 pending，等到 WAIT_INTERVIEW 后再测（默认超时 480s，间隔 15s）
+.venv/bin/pytest tests/test_spain_submit_phase2.py tests/test_spain_flow.py -m phase2 --env=test
 allure generate reports/allure-results -o reports/allure-report --clean
 allure open reports/allure-report
 ```
 
-阶段 2 超时可用环境变量调整：`PHASE2_POLL_TIMEOUT_SEC`、`PHASE2_POLL_INTERVAL_SEC`。pending 订单号由阶段 1 自动写入 `reports/pending_orders.json`，无需手写。
+阶段 2 超时可用环境变量调整：`PHASE2_POLL_TIMEOUT_SEC`、`PHASE2_POLL_INTERVAL_SEC`。pending 由阶段 1 写入 `reports/pending_orders.json`（多条按订单号合并，无需手写）。
+
+`TC_FLOW_001` 阶段 1 做到 `APPLYING`；阶段 2 等到 `WAIT_INTERVIEW` 后选时预约。回调若进 `WAIT_PAY` 会走 `confirmPaid`，只有 `INTERVIEW_SUCCESS` 才下载预约信。`queryTime` 一直等不到、或出现 `EVISA_SUBMIT_ERROR` / `INTERVIEW_ERROR`，记失败，不再 skip。pending 为空（没跑阶段 1）才 skip，原因带 `SETUP`。
 
 只跑订单/提交相关测试文件。`tests/test11.py` 会在导入时请求外部模型，不属于接口用例。
 
@@ -46,7 +48,7 @@ allure open reports/allure-report
 | 响应报文 | HTTP 状态码和响应体 |
 | 期望结果 | 用例 `expected` |
 | 实际结果 | 响应里的 `code`、`msg`、`data` |
-| 断言信息 | 通过写「通过」；失败写断言差异。`TC_ORDER_018` 没有预约信时写明软断言，用例仍为通过 |
+| 断言信息 | 通过写「通过」；失败写断言差异。`TC_ORDER_018` 环境无 `INTERVIEW_SUCCESS` 单时 SETUP skip；有单但不是 PDF 则失败。主路径下载见 `TC_FLOW_001` |
 
 `TC_SUBMIT_001` 在报告中为跳过，原因是 QA 返回 HTTP 404。
 

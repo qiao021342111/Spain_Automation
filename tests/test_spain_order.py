@@ -14,6 +14,7 @@ import pytest
 from api.spain_order import SpainOrderApi
 from common.data_driver import load_yaml_cases, parametrized_cases
 from core.assertor import assert_success
+from tests.order_state import assert_appointment_letter
 
 # 新建申请人默认表单字段（取自 save_apply 第一条）
 APPLY_TEMPLATE = load_yaml_cases("spain_order/save_apply.yaml")[0]["request"]
@@ -37,18 +38,6 @@ def _passport() -> str:
     global _PASSPORT_SEQ
     _PASSPORT_SEQ += 1
     return f"E{int(time.time()) % 1000000:06d}{_PASSPORT_SEQ % 100:02d}"
-
-
-def _soft_assert(condition: bool, message: str) -> bool:
-    """条件不满足时记 Allure 软断言并返回 False，不让用例失败。"""
-    if condition:
-        return True
-    allure.attach(
-        f"软断言：{message}。不判定为失败。",
-        name="断言信息",
-        attachment_type=allure.attachment_type.TEXT,
-    )
-    return False
 
 
 def _apply_id_from_passport(order_api: SpainOrderApi, order_id: int) -> int:
@@ -301,13 +290,9 @@ def test_order_file(case: dict[str, Any], order_api: SpainOrderApi) -> None:
             ),
             None,
         )
-        if not _soft_assert(order_id is not None, "没有可下载预约信的订单"):
-            return
-        body = order_api.download_file(order_id)
-        if body.get("code") == 400 and body.get("msg") == "暂无预约信可下载":
-            _soft_assert(False, "暂无预约信可下载")
-            return
-        assert str(body.get("raw_text", "")).startswith("%PDF"), body.get("msg") or body
+        if order_id is None:
+            pytest.skip("SETUP：环境无 INTERVIEW_SUCCESS 订单，主路径下载见 TC_FLOW_001")
+        assert_appointment_letter(order_api.download_file(order_id))
         return
 
     if case["case_id"] == "TC_ORDER_021":

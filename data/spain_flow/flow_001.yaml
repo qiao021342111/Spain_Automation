@@ -1,0 +1,49 @@
+# 个人单手动预约闭环。阶段1做到 APPLYING 并写 pending；阶段2等到 WAIT_INTERVIEW 再选时。
+# findHaveTimeQuerying 本轮不做（QA HTTP 404）。
+- case_id: TC_FLOW_001
+  title: 个人订单完整预约流程（手动约）
+  tags: [flow, submit]
+  setup:
+    create_order:
+      consulateCity: Shanghai
+      appointmentType: Individual
+      applyNum: 1
+    save_order:
+      visaCategory: Schengen Visa
+      appointmentCategory: Normal
+      visaSubType: Tourism
+      departureDate: "2027-08-01"
+      expectedArrivalDate: "2027-08-02"
+      expectedDepartureDate: "2027-08-20"
+      travelPurpose: Tourism
+      destinationCountry: Spain
+    write_pending: true
+    pending_target: READY_FOR_FLOW_001
+    flow: TC_FLOW_001
+  appointment:
+    hosted: false
+    payType: 2
+    appointmentDate: '[{"dateStart":"2027-03-08","dateEnd":"2027-03-08","timeStart":"09:00","timeEnd":"10:00"}]'
+  expected:
+    after_create:
+      orderStatus: WAIT_FILL
+      hosted: 0
+      applyNum: 1
+    after_save:
+      orderStatus: WAIT_FILL
+      hosted: 0
+      applyNum: 1
+    after_apply:
+      orderStatus: WAIT_SUBMIT
+      hosted: 0
+      applyNum: 1
+    after_submit:
+      orderStatus: APPLYING
+      hosted: 0
+      applyNum: 1
+    after_query_time:
+      orderStatus: WAIT_INTERVIEW
+      hosted: 0
+    after_appointment:
+      orderStatus: INTERVIEWING
+      hosted: 0

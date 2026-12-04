@@ -57,14 +57,14 @@ class PreparedOrder:
     # created=本次新建；reused=listOrder 捞的现成单
     source: str = "created"
     order_status: str | None = None
-    # 工厂推送进度：WAIT_FILL / WAIT_SUBMIT / AFTER_SUBMIT
+    # 工厂推送进度：WAIT_FILL / WAIT_SUBMIT / APPLYING
     phase1_status: str | None = None
 
 
 class OrderStateFactory:
     """按 target 组装公开接口链路，不等爬虫。
 
-    支持：WAIT_FILL → WAIT_SUBMIT → AFTER_SUBMIT
+    支持：WAIT_FILL → WAIT_SUBMIT → AFTER_SUBMIT（submit 后业务态为 APPLYING）
     新建单会登记到 order_cleanup（阶段2要用时再 keep）。
     """
 
@@ -79,16 +79,13 @@ class OrderStateFactory:
         self._cleanup = cleanup
         self._log = _logger()
 
-    def prepare(
+    def create_saved(
         self,
-        target: str,
         *,
         create_order: dict[str, Any] | None = None,
         save_order: dict[str, Any] | None = None,
-        apply_overrides: dict[str, Any] | None = None,
     ) -> PreparedOrder:
-        """推到目标态并返回 PreparedOrder。save_order 默认用 submit 异常态模板。"""
-        target = target.upper()
+        """建单并可选 saveOrder，停在 WAIT_FILL。"""
         create_order = create_order or {
             "consulateCity": "Shanghai",
             "appointmentType": "Individual",
@@ -103,11 +100,7 @@ class OrderStateFactory:
             source="created",
             phase1_status="WAIT_FILL",
         )
-        self._log.info(
-            "状态工厂 建单成功 source=created visaOrderId=%s target=%s",
-            order_id,
-            target,
-        )
+        self._log.info("状态工厂 建单成功 source=created visaOrderId=%s", order_id)
         if self._cleanup is not None:
             self._cleanup.register_order(order_id)
 
@@ -117,42 +110,61 @@ class OrderStateFactory:
                 expected={"code": 0, "data_type": "bool"},
             )
             assert saved is True
+        prepared.order_status = self._read_status(order_id)
+        return prepared
 
-        if target == "WAIT_FILL":
-            prepared.order_status = self._read_status(order_id)
-            return prepared
-
-        # WAIT_SUBMIT / AFTER_SUBMIT 都需要申请人
-        apply_id = self._new_apply(order_id, **(apply_overrides or {}))
+    def add_applicant(self, prepared: PreparedOrder, **overrides: Any) -> PreparedOrder:
+        """createApplyInfo + saveApply，人数齐后应到 WAIT_SUBMIT。"""
+        apply_id = self._new_apply(prepared.visa_order_id, **overrides)
         prepared.apply_ids.append(apply_id)
         prepared.phase1_status = "WAIT_SUBMIT"
         if self._cleanup is not None:
-            self._cleanup.register_apply(order_id, apply_id)
+            self._cleanup.register_apply(prepared.visa_order_id, apply_id)
+        prepared.order_status = self._read_status(prepared.visa_order_id)
+        self._log.info(
+            "状态工厂 到达 WAIT_SUBMIT visaOrderId=%s applyIds=%s orderStatus=%s",
+            prepared.visa_order_id,
+            prepared.apply_ids,
+            prepared.order_status,
+        )
+        return prepared
 
+    def submit_order(self, prepared: PreparedOrder) -> PreparedOrder:
+        """submit 成功后业务状态应为 APPLYING。"""
+        submitted = assert_success(
+            self._submit_api.submit(prepared.visa_order_id),
+            expected={"code": 0, "data_type": "bool"},
+        )
+        assert submitted is True
+        prepared.phase1_status = "APPLYING"
+        prepared.order_status = self._read_status(prepared.visa_order_id)
+        self._log.info(
+            "状态工厂 到达 APPLYING visaOrderId=%s orderStatus=%s",
+            prepared.visa_order_id,
+            prepared.order_status,
+        )
+        return prepared
+
+    def prepare(
+        self,
+        target: str,
+        *,
+        create_order: dict[str, Any] | None = None,
+        save_order: dict[str, Any] | None = None,
+        apply_overrides: dict[str, Any] | None = None,
+    ) -> PreparedOrder:
+        """推到目标态并返回 PreparedOrder。save_order 默认用 submit 异常态模板。"""
+        target = target.upper()
+        prepared = self.create_saved(create_order=create_order, save_order=save_order)
+        if target == "WAIT_FILL":
+            return prepared
+
+        self.add_applicant(prepared, **(apply_overrides or {}))
         if target == "WAIT_SUBMIT":
-            prepared.order_status = self._read_status(order_id)
-            self._log.info(
-                "状态工厂 到达 WAIT_SUBMIT visaOrderId=%s applyIds=%s orderStatus=%s",
-                order_id,
-                prepared.apply_ids,
-                prepared.order_status,
-            )
             return prepared
 
         if target == "AFTER_SUBMIT":
-            submitted = assert_success(
-                self._submit_api.submit(order_id),
-                expected={"code": 0, "data_type": "bool"},
-            )
-            assert submitted is True
-            prepared.phase1_status = "AFTER_SUBMIT"
-            prepared.order_status = self._read_status(order_id)
-            self._log.info(
-                "状态工厂 到达 AFTER_SUBMIT visaOrderId=%s orderStatus=%s",
-                order_id,
-                prepared.order_status,
-            )
-            return prepared
+            return self.submit_order(prepared)
 
         raise ValueError(f"不支持的目标状态: {target}")
 
@@ -258,23 +270,34 @@ def write_pending(
     extra: dict[str, Any] | None = None,
     env_name: str = "test",
 ) -> None:
-    """阶段1落盘：阶段2只读此文件取订单号，无需手写死 id。"""
+    """阶段1落盘：按 visa_order_id 合并写入，避免后跑的用例覆盖先跑的 pending。"""
     PENDING_FILE.parent.mkdir(parents=True, exist_ok=True)
+    existing_env = env_name
+    orders: list[dict[str, Any]] = []
+    if PENDING_FILE.exists():
+        try:
+            previous = json.loads(PENDING_FILE.read_text(encoding="utf-8"))
+            existing_env = str(previous.get("env") or env_name)
+            orders = list(previous.get("orders") or [])
+        except (json.JSONDecodeError, OSError):
+            orders = []
+
+    new_item = {
+        "visa_order_id": prepared.visa_order_id,
+        "apply_ids": prepared.apply_ids,
+        "source": prepared.source,
+        "phase1_status": prepared.phase1_status,
+        "order_status": prepared.order_status,
+        "target": target,
+        "cleanup": cleanup,
+        **(extra or {}),
+    }
+    orders = [item for item in orders if item.get("visa_order_id") != prepared.visa_order_id]
+    orders.append(new_item)
     payload = {
-        "env": env_name,
+        "env": existing_env,
         "created_at": datetime.now(timezone.utc).isoformat(),
-        "orders": [
-            {
-                "visa_order_id": prepared.visa_order_id,
-                "apply_ids": prepared.apply_ids,
-                "source": prepared.source,
-                "phase1_status": prepared.phase1_status,
-                "order_status": prepared.order_status,
-                "target": target,
-                "cleanup": cleanup,
-                **(extra or {}),
-            }
-        ],
+        "orders": orders,
     }
     PENDING_FILE.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     _logger().info(
@@ -297,6 +320,30 @@ def load_pending() -> list[dict[str, Any]]:
     return orders
 
 
+def select_pending(*, target: str | None = None, flow: str | None = None) -> dict[str, Any]:
+    """阶段2取 pending。文件空或筛不到记 SETUP skip，不是产品失败。"""
+    orders = load_pending()
+    if not orders:
+        pytest.skip("SETUP：pending 为空，请先跑阶段1（TC_FLOW_001 或 TC_SUBMIT_102）")
+    matched = orders
+    if target:
+        matched = [item for item in matched if item.get("target") == target]
+    if flow:
+        matched = [item for item in matched if item.get("flow") == flow]
+    if not matched:
+        pytest.skip(f"SETUP：pending 中没有 target={target!r} flow={flow!r}")
+    return matched[0]
+
+
+def _status_from_reader(current: Any) -> str | None:
+    if isinstance(current, dict):
+        value = current.get("orderStatus")
+        return str(value) if value is not None else None
+    if isinstance(current, str):
+        return current
+    return None
+
+
 def wait_until(
     checker: Callable[[], Any],
     *,
@@ -304,16 +351,36 @@ def wait_until(
     interval_sec: int = POLL_INTERVAL_SEC,
     reason: str,
     status_reader: Callable[[], Any] | None = None,
+    on_timeout: str = "fail",
+    fail_statuses: frozenset[str] | set[str] | None = None,
 ) -> Any:
-    """轮询直到 checker 返回真值；超时 pytest.skip（环境未就绪，不当失败）。"""
+    """轮询直到 checker 返回真值。
+
+    on_timeout=fail：已提交但仍等不到下一状态，记失败（爬虫/官网没回来）。
+    on_timeout=skip：仅当调用方明确把「没前置」当 SETUP 时使用。
+    fail_statuses：详情一旦进入这些失败态立刻 pytest.fail，不等超时。
+    """
+    if on_timeout not in {"fail", "skip"}:
+        raise ValueError(f"on_timeout 只能是 fail 或 skip，实际 {on_timeout}")
+
     log = _logger()
     started = time.monotonic()
     attempt = 0
-    log.info("阶段2 开始轮询 reason=%s timeout=%ss interval=%ss", reason, timeout_sec, interval_sec)
+    log.info(
+        "阶段2 开始轮询 reason=%s timeout=%ss interval=%ss on_timeout=%s",
+        reason,
+        timeout_sec,
+        interval_sec,
+        on_timeout,
+    )
+    last_status: str | None = None
     while True:
         attempt += 1
         elapsed = time.monotonic() - started
         current = status_reader() if status_reader else None
+        last_status = _status_from_reader(current)
+        if fail_statuses and last_status in fail_statuses:
+            pytest.fail(f"订单进入失败态 {last_status}: {reason} current={current!r}")
         result = checker()
         log.info(
             "阶段2 轮询 第%s次 elapsed=%.1fs current=%s result=%s reason=%s",
@@ -327,6 +394,11 @@ def wait_until(
             log.info("阶段2 轮询成功 第%s次 reason=%s result=%s", attempt, reason, result)
             return result
         if elapsed >= timeout_sec:
-            log.info("阶段2 轮询超时 skip reason=%s attempts=%s", reason, attempt)
-            pytest.skip(f"轮询超时（{timeout_sec}s）仍未就绪: {reason}")
+            message = (
+                f"轮询超时（{timeout_sec}s）仍未就绪: {reason}；最后状态={last_status} current={current!r}"
+            )
+            log.info("阶段2 轮询超时 on_timeout=%s attempts=%s %s", on_timeout, attempt, message)
+            if on_timeout == "skip":
+                pytest.skip(message)
+            pytest.fail(message)
         time.sleep(interval_sec)

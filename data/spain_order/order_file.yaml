@@ -1,4 +1,6 @@
 # 预约信/导出/批量下载/待支付角标
+# 环境无 INTERVIEW_SUCCESS 单：SETUP skip。有单但下不到 PDF：产品失败。
+# 主路径下载见 TC_FLOW_001 阶段2。
 - case_id: TC_ORDER_018
   title: 下载预约信
   tags: [order]
