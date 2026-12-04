@@ -1,3 +1,9 @@
+"""HTTP 客户端：统一 POST、日志、Allure 附件与敏感信息脱敏。
+
+终端打摘要；logs/api_test.log 打较完整报文；
+响应头 visas_trace_id 会写入「请求头」附件便于追查。
+"""
+
 from __future__ import annotations
 
 import json
@@ -14,6 +20,7 @@ _SECRET_KEYS = {"loginpassword", "password", "sessionid"}
 
 
 def _redact(value: Any) -> Any:
+    """日志/附件用：去掉敏感字段。"""
     if isinstance(value, dict):
         return {key: _redact(item) for key, item in value.items() if key.lower() not in _SECRET_KEYS}
     if isinstance(value, list):
@@ -22,6 +29,7 @@ def _redact(value: Any) -> Any:
 
 
 def _brief_data(data: Any) -> str | None:
+    """终端摘要里的 data 缩短显示。"""
     if data is None:
         return None
     if isinstance(data, str) and data.startswith("%PDF"):
@@ -42,6 +50,7 @@ def _brief_data(data: Any) -> str | None:
 
 
 def _sanitize_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    """文件日志里 PDF 正文替换为长度说明。"""
     body = payload.get("body")
     raw_text = body.get("raw_text") if isinstance(body, dict) else None
     if not isinstance(raw_text, str) or not raw_text.startswith("%PDF"):
@@ -67,6 +76,7 @@ def _allure_json(name: str, payload: Any) -> None:
 
 
 def _summary(label: str, path: str, payload: dict[str, Any]) -> str:
+    """生成终端单行请求/响应摘要。"""
     if label == "REQUEST":
         shown: dict[str, Any] = {}
         params = payload.get("params") or {}
@@ -116,6 +126,7 @@ class ApiClient:
         json_body: dict[str, Any] | None = None,
         auth: bool = True,
     ) -> dict[str, Any]:
+        """发送 POST。auth=True 时带 sessionId；非 JSON 响应用 raw_text 包装。"""
         url = f"{self.settings.base_url}{path}"
         headers = {"Content-Type": "application/json"}
         if auth:
@@ -139,6 +150,7 @@ class ApiClient:
             )
             response.raise_for_status()
 
+            # 服务端生成的链路 id，写入报告请求头附件
             trace_id = response.headers.get("visas_trace_id")
             if trace_id:
                 headers = {**headers, "visas_trace_id": trace_id}

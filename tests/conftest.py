@@ -1,3 +1,11 @@
+"""pytest 全局夹具与钩子。
+
+- --env 选择 config 环境
+- 会话自动登录，注入 sessionId
+- 失败时写 reports/last_failure.json，并附 Allure 断言信息
+- order_factory / order_cleanup 供正向流程与后置清理
+"""
+
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -9,12 +17,13 @@ from api.auth import AuthApi
 from api.spain_order import SpainOrderApi
 from api.spain_submit import SpainSubmitApi
 from api.visa_order import VisaOrderApi
-from tests.order_cleanup import OrderCleanup
 from common.logger import setup_logger
 from config.settings import Settings, get_settings
 from core.assertor import assert_success
 from core.client import ApiClient
 from core.session import SessionManager
+from tests.order_cleanup import OrderCleanup
+from tests.order_factory import OrderStateFactory
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 FAILURE_FILE = PROJECT_ROOT / "reports" / "last_failure.json"
@@ -26,6 +35,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 
 def pytest_sessionstart(session: pytest.Session) -> None:
+    """写入 Allure environment.properties（环境名、BaseURL）。"""
     settings = get_settings(session.config.getoption("--env"))
     ALLURE_RESULTS.mkdir(parents=True, exist_ok=True)
     environment = "\n".join(
@@ -39,6 +49,7 @@ def pytest_sessionstart(session: pytest.Session) -> None:
 
 @pytest.hookimpl(tryfirst=True, hookwrapper=True)
 def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo) -> None:
+    """失败时落盘最近上下文，方便脚本/大模型排查。"""
     outcome = yield
     report = outcome.get_result()
     if report.when not in ("setup", "call") or not report.failed:
@@ -98,6 +109,7 @@ def auth_api(api_client: ApiClient, settings: Settings, session_manager: Session
 
 @pytest.fixture(scope="session", autouse=True)
 def auto_login(auth_api: AuthApi, session_manager: SessionManager) -> None:
+    """每个测试会话自动登录一次。"""
     auth_api.login()
     assert session_manager.is_authenticated, "登录失败，未获取到 sessionId"
 
@@ -119,13 +131,25 @@ def visa_order_api(api_client: ApiClient) -> VisaOrderApi:
 
 @pytest.fixture
 def order_cleanup(order_api: SpainOrderApi, visa_order_api: VisaOrderApi) -> OrderCleanup:
+    """用例级后置清理：yield 后先删申请人再删订单；keep 的单跳过。"""
     cleaner = OrderCleanup(order_api, visa_order_api)
     yield cleaner
     cleaner.cleanup()
 
 
 @pytest.fixture
+def order_factory(
+    order_api: SpainOrderApi,
+    submit_api: SpainSubmitApi,
+    order_cleanup: OrderCleanup,
+) -> OrderStateFactory:
+    """状态工厂：把订单推到 WAIT_FILL / WAIT_SUBMIT / AFTER_SUBMIT。"""
+    return OrderStateFactory(order_api, submit_api, cleanup=order_cleanup)
+
+
+@pytest.fixture
 def created_order(order_api: SpainOrderApi) -> int:
+    """仅建一张个人单，返回 visaOrderId（无后置删除）。"""
     response = order_api.create_order("Shanghai", "Individual", 1)
     visa_order_id = assert_success(response, expected={"code": 0, "data_type": "int"})
     assert isinstance(visa_order_id, int)

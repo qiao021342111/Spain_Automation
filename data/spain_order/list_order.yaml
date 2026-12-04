@@ -1,3 +1,4 @@
+# 订单列表：正向筛选、边界、类型错误、业务空结果、越权（不存在的订单标识）
 - case_id: TC_ORDER_003
   title: 查询订单列表-默认分页
   tags: [smoke, order]
@@ -97,3 +98,380 @@
   expected:
     code: 0
     data_type: dict
+
+- case_id: TC_ORDER_120
+  title: 查询订单列表-不传筛选字段走默认分页
+  tags: [order]
+  request: {}
+  expected:
+    code: 0
+    data_type: dict
+    resp_page_size: 20
+    min_total: 0
+
+- case_id: TC_ORDER_121
+  title: 查询订单列表-pageSize最小正值1
+  tags: [order]
+  request:
+    pageNum: 1
+    pageSize: 1
+  expected:
+    code: 0
+    data_type: dict
+    resp_page_size: 1
+    records_len: 1
+    min_total: 1
+
+- case_id: TC_ORDER_122
+  title: 查询订单列表-pageSize超大按500截断
+  tags: [order]
+  request:
+    pageNum: 1
+    pageSize: 1000
+  expected:
+    code: 0
+    data_type: dict
+    resp_page_size: 500
+
+- case_id: TC_ORDER_123
+  title: 查询订单列表-订单状态传字符串
+  tags: [order]
+  request:
+    pageNum: 1
+    pageSize: 10
+    orderStatusList: WAIT_FILL
+  expected:
+    code: 500
+    msg: 系统异常,请稍后重试
+
+- case_id: TC_ORDER_124
+  title: 查询订单列表-创建人列表传字符串
+  tags: [order]
+  request:
+    pageNum: 1
+    pageSize: 10
+    operatorIds: "1"
+  expected:
+    code: 500
+    msg: 系统异常,请稍后重试
+
+- case_id: TC_ORDER_125
+  title: 查询订单列表-pageNum显式null
+  tags: [order]
+  request:
+    pageNum: null
+    pageSize: 10
+  expected:
+    code: 500
+    msg: 系统异常,请稍后重试
+
+- case_id: TC_ORDER_126
+  title: 查询订单列表-pageSize显式null
+  tags: [order]
+  request:
+    pageNum: 1
+    pageSize: null
+  expected:
+    code: 500
+    msg: 系统异常,请稍后重试
+
+- case_id: TC_ORDER_127
+  title: 查询订单列表-orderId传数组
+  tags: [order]
+  request:
+    pageNum: 1
+    pageSize: 10
+    orderId:
+      - 1
+  expected:
+    code: 500
+    msg: 系统异常,请稍后重试
+
+- case_id: TC_ORDER_128
+  title: 查询订单列表-hosted传布尔值
+  tags: [order]
+  request:
+    pageNum: 1
+    pageSize: 10
+    hosted: true
+  expected:
+    code: 500
+    msg: 系统异常,请稍后重试
+
+- case_id: TC_ORDER_129
+  title: 查询订单列表-pageSize为0触发除零
+  tags: [order]
+  request:
+    pageNum: 1
+    pageSize: 0
+  expected:
+    code: 500
+    msg: "/ by zero"
+
+- case_id: TC_ORDER_130
+  title: 查询订单列表-申请人姓名传数字
+  tags: [order]
+  check_filters: false
+  request:
+    pageNum: 1
+    pageSize: 10
+    applicantName: 123
+  expected:
+    code: 0
+    data_type: dict
+    totalCount: 0
+
+- case_id: TC_ORDER_131
+  title: 查询订单列表-领馆传数字
+  tags: [order]
+  check_filters: false
+  request:
+    pageNum: 1
+    pageSize: 10
+    consulateCity: 1
+  expected:
+    code: 0
+    data_type: dict
+    totalCount: 0
+
+- case_id: TC_ORDER_132
+  title: 查询订单列表-订单状态数组元素为数字
+  tags: [order]
+  check_filters: false
+  request:
+    pageNum: 1
+    pageSize: 10
+    orderStatusList:
+      - 1
+  expected:
+    code: 0
+    data_type: dict
+    totalCount: 0
+
+- case_id: TC_ORDER_133
+  title: 查询订单列表-开始时间格式非法被忽略
+  tags: [order]
+  request:
+    pageNum: 1
+    pageSize: 10
+    startT: 2026/01/01
+  expected:
+    code: 0
+    data_type: dict
+    min_total: 1
+
+- case_id: TC_ORDER_134
+  title: 查询订单列表-未知订单状态
+  tags: [order]
+  check_filters: false
+  request:
+    pageNum: 1
+    pageSize: 10
+    orderStatusList:
+      - NOT_A_STATUS
+  expected:
+    code: 0
+    data_type: dict
+    totalCount: 0
+
+- case_id: TC_ORDER_135
+  title: 查询订单列表-未知领馆
+  tags: [order]
+  check_filters: false
+  request:
+    pageNum: 1
+    pageSize: 10
+    consulateCity: NotACity
+  expected:
+    code: 0
+    data_type: dict
+    totalCount: 0
+
+- case_id: TC_ORDER_136
+  title: 查询订单列表-预约模式非法值
+  tags: [order]
+  check_filters: false
+  request:
+    pageNum: 1
+    pageSize: 10
+    hosted: 9
+  expected:
+    code: 0
+    data_type: dict
+    totalCount: 0
+
+- case_id: TC_ORDER_137
+  title: 查询订单列表-创建时间起止颠倒
+  tags: [order]
+  request:
+    pageNum: 1
+    pageSize: 10
+    createTimeStart: "2026-12-31 00:00:00"
+    createTimeEnd: "2020-01-01 00:00:00"
+  expected:
+    code: 0
+    data_type: dict
+    totalCount: 0
+
+- case_id: TC_ORDER_138
+  title: 查询订单列表-申请人姓名超长
+  tags: [order]
+  check_filters: false
+  request:
+    pageNum: 1
+    pageSize: 10
+    applicantName: "张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张张"
+  expected:
+    code: 0
+    data_type: dict
+    totalCount: 0
+
+- case_id: TC_ORDER_139
+  title: 查询订单列表-护照号无匹配
+  tags: [order]
+  check_filters: false
+  request:
+    pageNum: 1
+    pageSize: 10
+    passportNum: NO_SUCH_PASSPORT
+  expected:
+    code: 0
+    data_type: dict
+    totalCount: 0
+
+- case_id: TC_ORDER_140
+  title: 查询订单列表-页码超出总页
+  tags: [order]
+  request:
+    pageNum: 999999
+    pageSize: 10
+  expected:
+    code: 0
+    data_type: dict
+    records_len: 0
+
+- case_id: TC_ORDER_141
+  title: 查询订单列表-未知状态且订单号不存在
+  tags: [order]
+  check_filters: false
+  request:
+    pageNum: 1
+    pageSize: 10
+    orderStatusList:
+      - NOT_A_STATUS
+    orderNum: NO_SUCH_ORDER_000
+  expected:
+    code: 0
+    data_type: dict
+    totalCount: 0
+
+- case_id: TC_ORDER_142
+  title: 查询订单列表-不存在的订单id
+  tags: [order]
+  request:
+    pageNum: 1
+    pageSize: 10
+    orderId: 999999999
+  expected:
+    code: 0
+    data_type: dict
+    totalCount: 0
+
+- case_id: TC_ORDER_143
+  title: 查询订单列表-不存在的订单号
+  tags: [order]
+  request:
+    pageNum: 1
+    pageSize: 10
+    orderNum: NO_SUCH_ORDER_000
+  expected:
+    code: 0
+    data_type: dict
+    totalCount: 0
+
+- case_id: TC_ORDER_144
+  title: 查询订单列表-订单id为负数
+  tags: [order]
+  request:
+    pageNum: 1
+    pageSize: 10
+    orderId: -1
+  expected:
+    code: 0
+    data_type: dict
+    totalCount: 0
+
+- case_id: TC_ORDER_145
+  title: 查询订单列表-订单id传数字字符串
+  tags: [order]
+  request:
+    pageNum: 1
+    pageSize: 10
+    orderId: "999999999"
+  expected:
+    code: 0
+    data_type: dict
+    totalCount: 0
+
+- case_id: TC_ORDER_146
+  title: 查询订单列表-申请人姓名含SQL片段
+  tags: [order]
+  check_filters: false
+  request:
+    pageNum: 1
+    pageSize: 10
+    applicantName: "' OR 1=1 --"
+  expected:
+    code: 0
+    data_type: dict
+    totalCount: 0
+
+- case_id: TC_ORDER_147
+  title: 查询订单列表-护照号含SQL片段
+  tags: [order]
+  check_filters: false
+  request:
+    pageNum: 1
+    pageSize: 10
+    passportNum: "' OR '1'='1"
+  expected:
+    code: 0
+    data_type: dict
+    totalCount: 0
+
+- case_id: TC_ORDER_148
+  title: 查询订单列表-传入其他公司id仍只返回本公司
+  tags: [order]
+  request:
+    pageNum: 1
+    pageSize: 10
+    companyId: 999999999
+  expected:
+    code: 0
+    data_type: dict
+    min_total: 1
+
+- case_id: TC_ORDER_149
+  title: 查询订单列表-他人创建人id无数据
+  tags: [order]
+  request:
+    pageNum: 1
+    pageSize: 10
+    operatorIds:
+      - 999999999
+  expected:
+    code: 0
+    data_type: dict
+    totalCount: 0
+
+- case_id: TC_ORDER_150
+  title: 查询订单列表-不存在的申请人id不越权
+  tags: [order]
+  request:
+    pageNum: 1
+    pageSize: 10
+    visaOrderApplyId: 999999999
+  expected:
+    code: 0
+    data_type: dict
+    min_total: 1

@@ -20,12 +20,17 @@ scripts/  失败上下文导出（AI 排查）
 ```bash
 pip install -r requirements.txt
 brew install allure
-pytest tests/test_spain_order.py tests/test_spain_submit.py --env=test --clean-alluredir
+# 阶段1：异常态 + A 级 submit 成功（可写 pending，不等爬虫）
+.venv/bin/pytest tests/test_spain_order.py tests/test_spain_submit.py -m "not phase2" --env=test --clean-alluredir
+# 阶段2：读 pending，长轮询后再测（默认超时 480s，间隔 15s）
+.venv/bin/pytest tests/test_spain_submit_phase2.py -m phase2 --env=test
 allure generate reports/allure-results -o reports/allure-report --clean
 allure open reports/allure-report
 ```
 
-只跑这两个测试文件。`tests/test11.py` 会在导入时请求外部模型，不属于接口用例。
+阶段 2 超时可用环境变量调整：`PHASE2_POLL_TIMEOUT_SEC`、`PHASE2_POLL_INTERVAL_SEC`。pending 订单号由阶段 1 自动写入 `reports/pending_orders.json`，无需手写。
+
+只跑订单/提交相关测试文件。`tests/test11.py` 会在导入时请求外部模型，不属于接口用例。
 
 ## 测试报告
 

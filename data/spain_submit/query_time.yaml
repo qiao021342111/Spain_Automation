@@ -1,3 +1,4 @@
+# 待填写态查时间（期望 400）
 - case_id: TC_SUBMIT_003
   title: 待填写订单获取最新时间
   tags: [submit]

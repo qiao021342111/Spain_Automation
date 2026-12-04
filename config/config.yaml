@@ -1,3 +1,6 @@
+# 全局默认 + 多环境账号/地址。pytest --env=test|prod 选择 environments 下的键。
+# prod 账号用 ${ENV}，勿把生产密码写进仓库。
+
 defaults:
   timeout: 30
   session_key: sessionId

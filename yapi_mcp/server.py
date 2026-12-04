@@ -1,4 +1,8 @@
-"""YApi MCP Server - 读取 YApi 接口文档的 MCP 服务"""
+"""YApi MCP Server：只读拉取项目 16 的接口目录与详情。
+
+通过环境变量 YAPI_HOST / YAPI_TOKEN / YAPI_PROJECT_ID 连接；
+供 Cursor Agent 查字段，不改 YApi 数据。
+"""
 
 import json
 import os
@@ -27,6 +31,7 @@ def _token() -> str:
 
 
 async def _yapi_get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+    """调用 YApi OpenAPI，失败时抛出含 errmsg 的异常。"""
     query = {"token": _token(), **(params or {})}
     async with httpx.AsyncClient(timeout=30.0) as client:
         response = await client.get(f"{_base_url()}{path}", params=query)

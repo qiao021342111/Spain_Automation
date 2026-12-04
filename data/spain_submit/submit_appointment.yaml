@@ -1,3 +1,4 @@
+# 待填写态提交预约（期望 400）
 - case_id: TC_SUBMIT_004
   title: 待填写订单手动提交一组时段
   tags: [submit]

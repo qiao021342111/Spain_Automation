@@ -1,3 +1,4 @@
+# 查进行中获取时间任务（QA 404，用例 skip）
 - case_id: TC_SUBMIT_001
   title: 查询是否有进行中的获取时间任务
   tags: [submit]

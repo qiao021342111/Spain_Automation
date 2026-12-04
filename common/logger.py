@@ -1,3 +1,8 @@
+"""测试日志：终端摘要 + logs/api_test.log 文件明细。
+
+返回的 logger 挂有 .file 属性，供 ApiClient 写完整 JSON。
+"""
+
 import logging
 from pathlib import Path
 

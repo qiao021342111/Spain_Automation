@@ -1,0 +1,8 @@
+# 阶段2：读 pending 后长轮询 queryTime；超时 skip，不当失败
+- case_id: TC_SUBMIT_111
+  title: 阶段2-提交后轮询获取最新时间
+  tags: [submit, phase2, slow_poll]
+  setup:
+    pending_target: READY_FOR_QUERY_TIME
+  expected:
+    code: 0

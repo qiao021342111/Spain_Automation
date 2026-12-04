@@ -1,3 +1,4 @@
+# 申请人详情、删除重排、拖动排序
 - case_id: TC_ORDER_012
   title: 删除申请人并重排序号
   tags: [order]

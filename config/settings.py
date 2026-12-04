@@ -1,3 +1,5 @@
+"""从 config.yaml 加载环境配置；支持 ${ENV} 占位符。"""
+
 from __future__ import annotations
 
 import os
@@ -20,6 +22,8 @@ class AccountConfig:
 
 @dataclass
 class Settings:
+    """当前运行环境的聚合配置（由 get_settings 填充）。"""
+
     env_name: str
     base_url: str
     login_api: str
@@ -33,6 +37,7 @@ class Settings:
 
 
 def _resolve_env_vars(value: Any) -> Any:
+    """递归把字符串里的 ${VAR} 换成环境变量值。"""
     if isinstance(value, str):
         return ENV_VAR_PATTERN.sub(lambda m: os.getenv(m.group(1), ""), value)
     if isinstance(value, dict):
@@ -43,6 +48,7 @@ def _resolve_env_vars(value: Any) -> Any:
 
 
 def get_settings(env_name: str | None = None) -> Settings:
+    """按环境名加载配置；默认 test，也可用 TEST_ENV。"""
     env_name = env_name or os.getenv("TEST_ENV", "test")
 
     with CONFIG_FILE.open(encoding="utf-8") as file:

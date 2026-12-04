@@ -1,3 +1,10 @@
+"""用例后置清理：先删申请人，再删订单。
+
+用法：测试中 register_order / register_apply；夹具结束自动 cleanup。
+阶段2还要用的单调用 keep()，本夹具不会删。
+捞来的现成单不要登记。
+"""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -14,7 +21,7 @@ class _OrderRecord:
 
 
 class OrderCleanup:
-    """流程用例后置。先删除登记的申请人，再删除订单。"""
+    """按登记信息清理自建订单；任一申请人删除失败则跳过删该订单。"""
 
     def __init__(self, order_api: SpainOrderApi, visa_order_api: VisaOrderApi) -> None:
         self._order_api = order_api
@@ -22,24 +29,29 @@ class OrderCleanup:
         self._orders: dict[int, _OrderRecord] = {}
 
     def register_order(self, visa_order_id: int, *, keep: bool = False) -> None:
+        """登记待清理订单。"""
         record = self._orders.setdefault(visa_order_id, _OrderRecord())
         if keep:
             record.keep = True
 
     def register_apply(self, visa_order_id: int, visa_order_apply_id: int) -> None:
+        """登记该订单下待删除的申请人。"""
         record = self._orders.setdefault(visa_order_id, _OrderRecord())
         if visa_order_apply_id not in record.apply_ids:
             record.apply_ids.append(visa_order_apply_id)
 
     def unregister_apply(self, visa_order_apply_id: int) -> None:
+        """用例里已删过的申请人，避免后置再删一次。"""
         for record in self._orders.values():
             if visa_order_apply_id in record.apply_ids:
                 record.apply_ids.remove(visa_order_apply_id)
 
     def keep(self, visa_order_id: int) -> None:
+        """保留订单（例如写入 pending 留给阶段2）。"""
         self.register_order(visa_order_id, keep=True)
 
     def cleanup(self) -> None:
+        """先删全部登记申请人，成功后再调 /visaOrder/deleteOrder。"""
         errors: list[str] = []
         for visa_order_id, record in self._orders.items():
             if record.keep:

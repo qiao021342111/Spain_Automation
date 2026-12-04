@@ -1,3 +1,9 @@
+"""业务响应断言，并把期望/实际/断言信息挂到 Allure。
+
+assert_success 默认期望 code=0；YAML 可覆盖 code、msg、data_type。
+敏感字段在报告附件中脱敏。
+"""
+
 from __future__ import annotations
 
 import json
@@ -11,6 +17,7 @@ _SECRET_KEYS = {"loginpassword", "password", "sessionid"}
 
 
 def _redact(value: Any) -> Any:
+    """报告用：敏感 key 替换为 ***。"""
     if isinstance(value, dict):
         return {
             key: "***" if key.lower() in _SECRET_KEYS else _redact(item)
@@ -22,6 +29,7 @@ def _redact(value: Any) -> Any:
 
 
 def _brief_data(data: Any) -> Any:
+    """实际结果里的 data 摘要，避免 PDF/大对象撑爆报告。"""
     if isinstance(data, str) and data.startswith("%PDF"):
         return f"PDF {len(data)} bytes"
     data = _redact(data)
@@ -56,6 +64,7 @@ def _attach_assert(expected: dict[str, Any], response: dict[str, Any], message: 
 
 
 def assert_success(response: dict[str, Any], expected: dict[str, Any] | None = None) -> Any:
+    """校验 code/msg/data_type；通过则返回 response['data']。"""
     expected = expected or {}
     actual_code = response.get("code")
     expected_code = expected.get("code", 0)
@@ -85,4 +94,5 @@ def assert_success(response: dict[str, Any], expected: dict[str, Any] | None = N
 
 
 def assert_busy(response: dict[str, Any]) -> None:
+    """约定的繁忙响应：code=500 且 msg=服务繁忙。"""
     assert_success(response, expected=BUSY_EXPECTED)
